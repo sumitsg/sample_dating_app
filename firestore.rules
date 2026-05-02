@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Users ────────────────────────────────────────────────────────────────
+    match /users/{userId} {
+      // Anyone logged in can read profiles (needed for matches)
+      allow read: if request.auth != null;
+      // Only the owner can write their own profile
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ── Matches (daily computed matches) ─────────────────────────────────────
+    match /matches/{userId}/daily/{date} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      // Only Cloud Functions write here
+      allow write: if false;
+    }
+
+    // ── Likes ─────────────────────────────────────────────────────────────────
+    match /likes/{likeId} {
+      allow read: if request.auth != null &&
+        (resource.data.from == request.auth.uid ||
+         resource.data.to == request.auth.uid);
+      allow create: if request.auth != null &&
+        request.resource.data.from == request.auth.uid;
+      allow delete: if request.auth != null &&
+        resource.data.from == request.auth.uid;
+    }
+
+    // ── Passes ────────────────────────────────────────────────────────────────
+    match /passes/{passId} {
+      allow read, create: if request.auth != null &&
+        request.resource.data.from == request.auth.uid;
+    }
+
+    // ── Conversations ─────────────────────────────────────────────────────────
+    match /conversations/{convId} {
+      allow read, write: if request.auth != null &&
+        request.auth.uid in resource.data.participants;
+
+      // ── Messages subcollection ──────────────────────────────────────────────
+      match /messages/{messageId} {
+        allow read: if request.auth != null &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+        allow create: if request.auth != null &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants &&
+          request.resource.data.senderId == request.auth.uid;
+      }
+    }
+  }
+}
